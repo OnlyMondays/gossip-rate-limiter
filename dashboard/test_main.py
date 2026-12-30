@@ -1,5 +1,7 @@
 import asyncio
 
+from fastapi.testclient import TestClient
+
 import main
 
 
@@ -38,3 +40,32 @@ def test_all_nodes_down(monkeypatch):
 def test_malformed_node_url_is_offline(monkeypatch):
     monkeypatch.setattr(main, "NODES", ["http://node:80x"])
     assert asyncio.run(main.poll_all())["nodes"] == [{"node_url": "http://node:80x", "offline": True}]
+
+
+def test_demo_is_off_by_default():
+    assert TestClient(main.app).post("/demo").status_code == 404
+    assert "demo" not in main.snapshot()
+
+
+def test_second_click_joins_the_current_run(monkeypatch):
+    runs = []
+    async def fake_run():
+        runs.append(1)
+    monkeypatch.setattr(main, "DEMO", True)
+    monkeypatch.setattr(main, "run_demo", fake_run)
+    monkeypatch.setitem(main.demo, "state", "idle")
+
+    async def click_twice():
+        await main.start_demo()
+        await main.start_demo()
+        await asyncio.sleep(0)
+    asyncio.run(click_twice())
+    assert len(runs) == 1
+
+
+def test_demo_reports_when_no_node_wakes(monkeypatch):
+    monkeypatch.setattr(main, "NODES", ["a"])
+    monkeypatch.setattr(main, "WAKE_TIMEOUT", 0)
+    monkeypatch.setattr(main, "demo", {"state": "waking", "ends_at": 0, "error": None})
+    asyncio.run(main.run_demo())
+    assert main.demo["state"] == "idle" and main.demo["error"]

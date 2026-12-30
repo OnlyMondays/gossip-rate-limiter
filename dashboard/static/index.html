@@ -34,7 +34,7 @@
       overflow: hidden; margin-bottom: 2rem;
     }
     .bar-fill {
-      height: 100%; background: #a6e3a1; border-radius: 4px;
+      width: 0; height: 100%; background: #a6e3a1; border-radius: 4px;
       transition: width 0.4s ease, background 0.4s ease;
     }
     .bar-fill.warning  { background: #f9e2af; }
@@ -55,6 +55,7 @@
     }
     .node-card.offline { border-color: #f38ba8; }
     .node-card.offline .count { font-size: 1.5rem; color: #f38ba8; margin-bottom: 0; }
+    .node-card.waking .count { font-size: 1.5rem; color: #8a8fa8; margin-bottom: 0; }
     .node-card .name  {
       font-size: 0.75rem; color: #8a8fa8; margin-bottom: 0.5rem; overflow-wrap: anywhere;
     }
@@ -63,6 +64,17 @@
     .node-card .row span { color: #cdd6f4; }
     .node-card .row .ok  { color: #a6e3a1; }
     .node-card .row .bad { color: #f38ba8; }
+    .demo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin-bottom: 2rem; }
+    .demo[hidden] { display: none; }
+    .demo button {
+      font: inherit; font-size: 0.875rem; font-weight: 500;
+      background: #cdd6f4; color: #0a0c10; border: 0; border-radius: 6px;
+      padding: 0.625rem 1rem; cursor: pointer; transition: background-color 0.15s ease;
+    }
+    .demo button:hover { background: #fff; }
+    .demo button:focus-visible { outline: 2px solid #89b4fa; outline-offset: 2px; }
+    .demo button:disabled { background: #1e2030; color: #8a8fa8; cursor: default; }
+    .demo p { font-size: 0.75rem; color: #8a8fa8; max-width: 60ch; line-height: 1.5; }
     footer { margin-top: 3rem; font-size: 0.75rem; color: #8a8fa8; }
   </style>
 </head>
@@ -71,6 +83,11 @@
   <h1>Distributed rate limiter</h1>
   <span>Gossip protocol, G-Counter CRDT, stub API</span>
 </header>
+
+<div class="demo" id="demo" hidden>
+  <button type="button" id="run">Run demo</button>
+  <p id="demo-text"></p>
+</div>
 
 <div class="label">Global requests this minute</div>
 <div class="big-number">
@@ -101,8 +118,40 @@
     };
   }
 
+  const runButton = document.getElementById('run');
+  const demoText  = document.getElementById('demo-text');
+
+  runButton.onclick = async () => {
+    runButton.disabled = true;
+    try {
+      const resp = await fetch('/demo', { method: 'POST' });
+      if (!resp.ok) throw new Error(resp.status);
+    } catch {
+      runButton.disabled = false;
+      demoText.textContent = "Couldn't start the demo. Try again.";
+    }
+  };
+
+  function renderDemo({ state, seconds_left, error }) {
+    document.getElementById('demo').hidden = false;
+    runButton.disabled    = state !== 'idle';
+    runButton.textContent = { idle: 'Run demo', waking: 'Waking nodes...', running: 'Running' }[state];
+    const text = {
+      idle:    error ?? 'Sends twice the allowed traffic for 1 to 2 minutes. Watch the nodes agree on a total and start rejecting.',
+      waking:  'The nodes sleep between runs, so this can take a few seconds.',
+      running: `${seconds_left}s left. Counts reset at the start of each minute.`,
+    }[state];
+    if (demoText.textContent !== text) demoText.textContent = text;
+  }
+
   function render({ data }) {
-    const d   = JSON.parse(data);
+    const d    = JSON.parse(data);
+    const idle = d.demo?.state === 'idle';
+    if (d.demo) renderDemo(d.demo);
+    if (idle && (!d.nodes.length || d.demo.error)) { // no run yet, so there are no numbers to show
+      document.getElementById('footer').textContent = 'Ready';
+      return;
+    }
     const pct = Math.min(100, (d.global_total / d.limit) * 100);
 
     document.getElementById('total').textContent    = d.global_total;
@@ -118,9 +167,9 @@
 
     document.getElementById('nodes').innerHTML = d.nodes.map(n => {
       if (n.offline) return `
-        <div class="node-card offline">
+        <div class="node-card ${d.demo?.state === 'waking' ? 'waking' : 'offline'}">
           <div class="name">${n.node_url}</div>
-          <div class="count">Offline</div>
+          <div class="count">${d.demo?.state === 'waking' ? 'Waking' : 'Offline'}</div>
         </div>`;
       const local = n.counts?.[n.node_id] ?? 0;
       return `
@@ -134,7 +183,7 @@
     }).join('');
 
     document.getElementById('footer').textContent =
-      `Live, last update ${new Date().toLocaleTimeString()}`;
+      idle ? 'Run finished, showing its final numbers' : `Live, last update ${new Date().toLocaleTimeString()}`;
   }
 
   connect();

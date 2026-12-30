@@ -53,13 +53,16 @@ async def gossip_loop() -> None:
 
     while True:
         await asyncio.sleep(0.2)
+        async with mutex_lock:
+            await maybe_reset()
+            snapshot = counter.snapshot()
+            window = window_start
+        if not any(snapshot.values()):
+            continue # nothing to share this window, stay quiet so idle nodes can be put to sleep
+
         peer = random.choice(PEERS)
         try:
             async with httpx.AsyncClient(timeout=0.5) as client:
-                async with mutex_lock:
-                    snapshot = counter.snapshot()
-                    window = window_start
-                
                 resp = await client.post(
                     f"{peer}/gossip",
                     json={

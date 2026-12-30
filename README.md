@@ -2,7 +2,7 @@
 
 A decentralized API rate limiter. Four nodes enforce one shared limit (100 requests per minute by default) with no Redis, database or leader. Each node counts its own requests and shares its counts with the others by gossip.
 
-**[Live demo](https://dashboard-production-988f7c33.up.railway.app)**: a smaller setup on Railway, with three nodes sharing a limit of 30 requests per minute and about 60 sent. It may be offline at times.
+**[Live demo](https://dashboard-production-988f7c33.up.railway.app)**: press **Run demo** to send twice the allowed traffic for 1 to 2 minutes. It runs on Railway with a limit of 30 requests per minute and sleeps when idle, so the first load can be slow.
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,7 @@ flowchart LR
 ## How it works
 
 - **Counting:** each node keeps a [G-Counter](https://en.wikipedia.org/wiki/Conflict-free_replicated_data_type#G-Counter_(Grow-only_Counter)), a CRDT with one slot per node. A node only increments its own slot, and the global count is the sum of all slots.
-- **Gossip:** every 200ms, each node swaps counts with one random peer. Both sides keep the higher value for each slot, so repeated or out-of-order messages do no harm.
+- **Gossip:** every 200ms while there are requests to share, each node swaps counts with one random peer. Both sides keep the higher value for each slot, so repeated or out-of-order messages do no harm.
 - **Deciding:** a node checks its local view of the global count, then allows or rejects the request without waiting on any other node.
 - **Windows:** counts reset at the start of each minute. Gossip carries its window number, so old counts can't leak into a new minute.
 
@@ -79,4 +79,5 @@ The design favors availability over an exact limit:
 | `RATE_LIMIT` | node | Requests per minute across the cluster (default 100). Use the same value on every node |
 | `NODES` | dashboard, generator | Comma-separated URLs of all nodes |
 | `ALLOWED_ORIGINS` | dashboard | Origins allowed to read the stream from another site (default `http://localhost:3001`) |
+| `DEMO` | dashboard | Set to `1` for a **Run demo** button that sends the traffic, instead of the generator. Nodes are only polled during a run, so they can sleep in between |
 | `REQUESTS_PER_MINUTE` | generator | Load to send (300 in Docker Compose) |
