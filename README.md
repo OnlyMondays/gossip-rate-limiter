@@ -2,6 +2,8 @@
 
 A decentralized API rate limiter. Four nodes enforce one shared limit (100 requests per minute by default) with no Redis, database or leader. Each node counts its own requests and shares its counts with the others by gossip.
 
+**[Live demo](https://dashboard-production-988f7c33.up.railway.app)**: a smaller setup on Railway, with three nodes sharing a limit of 30 requests per minute and about 60 sent. It may be offline at times.
+
 ```mermaid
 flowchart LR
     gen[Load generator] -->|POST /request| nodes

@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Distributed Rate Limiter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -12,21 +15,19 @@
       padding: 2rem; min-height: 100vh;
     }
     header {
-      display: flex; align-items: baseline; gap: 1rem;
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem;
       margin-bottom: 2.5rem; padding-bottom: 1rem;
       border-bottom: 1px solid #1e2030;
     }
-    header h1   { font-size: 1rem; color: #89b4fa; letter-spacing: 0.08em; }
-    header span { font-size: 0.75rem; color: #6c7086; }
+    header h1   { font-size: 1rem; font-weight: 500; }
+    header span { font-size: 0.75rem; color: #8a8fa8; }
     .label {
-      font-size: 0.7rem; letter-spacing: 0.12em;
-      color: #6c7086; text-transform: uppercase; margin-bottom: 0.4rem;
+      font-size: 0.75rem; color: #8a8fa8; margin-bottom: 0.5rem;
     }
     .big-number {
-      font-size: 4rem; font-weight: 700;
-      color: #cba6f7; line-height: 1; margin-bottom: 0.75rem;
+      font-size: 4rem; font-weight: 500; line-height: 1; margin-bottom: 0.75rem;
     }
-    .big-number .denom { color: #6c7086; font-size: 2rem; }
+    .big-number .denom { color: #8a8fa8; font-size: 2rem; }
     .bar-track {
       width: 100%; max-width: 640px; height: 8px;
       background: #1e2030; border-radius: 4px;
@@ -38,11 +39,10 @@
     }
     .bar-fill.warning  { background: #f9e2af; }
     .bar-fill.critical { background: #f38ba8; }
-    .stats-row { display: flex; gap: 2.5rem; margin-bottom: 2.5rem; }
-    .stat .val { font-size: 1.6rem; font-weight: 700; color: #cdd6f4; }
+    .stats-row { display: flex; flex-wrap: wrap; gap: 1.5rem 2.5rem; margin-bottom: 2.5rem; }
+    .stat .val { font-size: 1.5rem; font-weight: 500; }
     .stat .ok  { color: #a6e3a1; }
     .stat .bad { color: #f38ba8; }
-    .stat .hit { color: #89b4fa; }
     .nodes {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -50,28 +50,29 @@
     }
     .node-card {
       background: #11131d; border: 1px solid #1e2030;
-      border-radius: 6px; padding: 1.2rem;
+      border-radius: 6px; padding: 1.25rem;
       transition: border-color 0.3s ease, opacity 0.3s ease;
     }
-    .node-card.offline { opacity: 0.3; border-color: #f38ba8; }
+    .node-card.offline { border-color: #f38ba8; }
+    .node-card.offline .count { font-size: 1.5rem; color: #f38ba8; margin-bottom: 0; }
     .node-card .name  {
-      font-size: 0.7rem; letter-spacing: 0.1em; color: #89b4fa;
-      text-transform: uppercase; margin-bottom: 0.5rem;
+      font-size: 0.75rem; color: #8a8fa8; margin-bottom: 0.5rem; overflow-wrap: anywhere;
     }
-    .node-card .count { font-size: 2.2rem; font-weight: 700; line-height: 1; margin-bottom: 0.6rem; }
-    .node-card .row   { font-size: 0.75rem; color: #6c7086; display: flex; gap: 1rem; }
+    .node-card .count { font-size: 2.25rem; font-weight: 500; line-height: 1; margin-bottom: 1rem; }
+    .node-card .row   { font-size: 0.75rem; color: #8a8fa8; display: flex; justify-content: space-between; line-height: 1.75; }
+    .node-card .row span { color: #cdd6f4; }
     .node-card .row .ok  { color: #a6e3a1; }
     .node-card .row .bad { color: #f38ba8; }
-    footer { margin-top: 3rem; font-size: 0.7rem; color: #313244; }
+    footer { margin-top: 3rem; font-size: 0.75rem; color: #8a8fa8; }
   </style>
 </head>
 <body>
 <header>
-  <h1>DISTRIBUTED RATE LIMITER</h1>
-  <span>stub api - gossip protocol - g-counter crdt</span>
+  <h1>Distributed rate limiter</h1>
+  <span>Gossip protocol, G-Counter CRDT, stub API</span>
 </header>
 
-<div class="label">Global Requests This Window</div>
+<div class="label">Global requests this minute</div>
 <div class="big-number">
   <span id="total">-</span><span class="denom"> / <span id="limit">-</span></span>
 </div>
@@ -80,13 +81,13 @@
 <div class="stats-row">
   <div class="stat"><div class="label">Allowed</div><div class="val ok" id="allowed">-</div></div>
   <div class="stat"><div class="label">Rejected</div><div class="val bad" id="rejected">-</div></div>
-  <div class="stat"><div class="label">API Hits</div><div class="val hit" id="hits">-</div></div>
-  <div class="stat"><div class="label">Nodes Online</div><div class="val" id="online">-</div></div>
+  <div class="stat"><div class="label">API hits</div><div class="val" id="hits">-</div></div>
+  <div class="stat"><div class="label">Nodes online</div><div class="val" id="online">-</div></div>
 </div>
 
-<div class="label" style="margin-bottom:1rem">Node Breakdown</div>
+<div class="label" style="margin-bottom:1rem">Requests counted by each node</div>
 <div class="nodes" id="nodes"></div>
-<footer id="footer">connecting to stream...</footer>
+<footer id="footer">Connecting...</footer>
 
 <script>
   let es;
@@ -94,7 +95,7 @@
     es = new EventSource('/stream');
     es.onmessage = render;
     es.onerror = () => {
-      document.getElementById('footer').textContent = 'stream disconnected - reconnecting...';
+      document.getElementById('footer').textContent = 'Disconnected, reconnecting...';
       // the browser gives up after an HTTP error (e.g. a 502 mid-deploy), so retry ourselves
       if (es.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
     };
@@ -119,23 +120,21 @@
       if (n.offline) return `
         <div class="node-card offline">
           <div class="name">${n.node_url}</div>
-          <div class="count" style="color:#f38ba8">offline</div>
+          <div class="count">Offline</div>
         </div>`;
       const local = n.counts?.[n.node_id] ?? 0;
       return `
         <div class="node-card">
           <div class="name">${n.node_id}</div>
           <div class="count">${local}</div>
-          <div class="row">
-            <span class="ok">+ ${n.allowed ?? 0}</span>
-            <span class="bad">- ${n.rejected ?? 0}</span>
-            <span>^ ${n.api_hits ?? 0}</span>
-          </div>
+          <div class="row">Allowed <span class="ok">${n.allowed ?? 0}</span></div>
+          <div class="row">Rejected <span class="bad">${n.rejected ?? 0}</span></div>
+          <div class="row">API hits <span>${n.api_hits ?? 0}</span></div>
         </div>`;
     }).join('');
 
     document.getElementById('footer').textContent =
-      `last update ${new Date().toLocaleTimeString()} - stream connected`;
+      `Live, last update ${new Date().toLocaleTimeString()}`;
   }
 
   connect();
