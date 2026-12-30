@@ -1,5 +1,5 @@
 import asyncio
-import json
+import logging
 import os
 import random
 import time
@@ -8,21 +8,25 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
 
 from gcounter import GCounter
 
-# Config
-NODE_ID = os.getenv("NODE_ID", "node_a")
-PEERS = [p for p in os.getenv("PEERS", "").split(",") if p]
+# Config (required vars have no defaults: a misconfigured node would silently break the global limit)
+NODE_ID = os.environ["NODE_ID"]
+PEERS = [p for p in os.environ["PEERS"].split(",") if p]
+if not PEERS:
+    raise RuntimeError("PEERS is empty, this node would enforce the limit on its own")
 RATE_LIMIT = int(os.getenv("RATE_LIMIT", "100"))
-TEST_API = os.getenv("TEST_API_URL", "https://httpbin.org")
+TEST_API = os.environ["TEST_API_URL"]
+
+log = logging.getLogger("uvicorn.error")
 
 # State
 counter = GCounter(NODE_ID)
 window_start = int(time.time() // 60)
 stats = {"allowed": 0, "rejected": 0, "api_hits": 0}
 mutex_lock = asyncio.Lock()
+down_peers: set[str] = set()
 
 # Helpers
 def current_window() -> int:
@@ -49,9 +53,6 @@ async def gossip_loop() -> None:
 
     while True:
         await asyncio.sleep(0.2)
-        if not PEERS:
-            continue
-
         peer = random.choice(PEERS)
         try:
             async with httpx.AsyncClient(timeout=0.5) as client:
@@ -66,13 +67,19 @@ async def gossip_loop() -> None:
                         "window": window,
                     },
                 )
-                if resp.status_code == 200:
-                    payload = resp.json()
-                    async with mutex_lock:
-                        if payload.get("window") == window_start:
-                            counter.merge(payload["counts"])
-        except Exception:
-            pass # if we reach here, the peer node is offline/down, just ignore and go to the next peer
+                resp.raise_for_status()
+                payload = resp.json()
+                async with mutex_lock:
+                    if payload.get("window") == window_start:
+                        counter.merge(payload["counts"])
+            if peer in down_peers:
+                down_peers.remove(peer)
+                log.info("gossip with %s recovered", peer)
+        except Exception as e:
+            # peer is offline/down, go to the next one. only log the first failure, not all 5 per second
+            if peer not in down_peers:
+                down_peers.add(peer)
+                log.warning("gossip with %s failed: %r", peer, e)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -103,6 +110,7 @@ async def handle_request(body: dict):
         
         counter.increment()
         stats["allowed"] += 1
+        window = window_start
     
     query = body.get("query", "")
     try:
@@ -111,20 +119,23 @@ async def handle_request(body: dict):
                 f"{TEST_API}/cards",
                 params = {"search": query},
             )
+        response.raise_for_status()
+        data = response.json()
         
         async with mutex_lock:
-            stats["api_hits"] += 1
+            if window == window_start: # don't count last minute's request in the new window
+                stats["api_hits"] += 1
         
         return {
             "allowed": True,
-            "data": response.json(),
+            "data": data,
             "global_total": counter.total(),
         }
     
     except Exception as e:
         return {
             "allowed": True,
-            "error": str(e),
+            "error": repr(e), # str() is empty for timeouts
             "global_total": counter.total(),
         }
     
@@ -152,23 +163,3 @@ async def status():
             "counts": counter.snapshot(),
             **stats,
         }
-
-@app.get("/events")
-async def events():
-    '''
-    SSE stream for dashboard
-    '''
-    async def stream():
-        while True:
-            async with mutex_lock:
-                data = {
-                    "node_id": NODE_ID,
-                    "global_total": counter.total(),
-                    "limit": RATE_LIMIT,
-                    "counts": counter.snapshot(),
-                    **stats,
-                }
-            yield f"data: {json.dumps(data)}\n\n"
-            await asyncio.sleep(1)
-    
-    return StreamingResponse(stream(), media_type = "text/event-stream")

@@ -1,73 +1,61 @@
-Write-Host "Starting full stack..."
-docker compose up --build -d
-Start-Sleep -Seconds 8
+# Splits the cluster into {a,b} and {c,d}. Each side should only count its own requests, then
+# all four should agree once the partition heals.
+. "$PSScriptRoot/common.ps1"
 
-Write-Host "Full stack is live. Open http://localhost:3000 to watch the dashboard."
-Start-Sleep -Seconds 2
+$side = "rl_partition_side"
 
-# Auto-detect container names rather than hardcoding them
-$nodeA = docker ps --filter "name=node_a" --format "{{.Names}}"
-$nodeB = docker ps --filter "name=node_b" --format "{{.Names}}"
-
-if (-not $nodeA -or -not $nodeB) {
-    Write-Host "ERROR: Could not find node_a or node_b containers. Is the cluster running?"
-    Write-Host "Run 'docker ps' to check container names."
-    exit 1
+# Published ports stop working once a container leaves its original network, so talk to the
+# nodes from inside the dashboard container, which can reach both sides.
+function Invoke-InDashboard([string]$Python) {
+    "import httpx`n$Python" | docker compose exec -T dashboard python -
+    if ($LASTEXITCODE -ne 0) { throw "request from inside the cluster failed" }
 }
 
-# Auto-detect the network name
-$network = docker network ls --filter "name=rlnet" --format "{{.Name}}"
-
-if (-not $network) {
-    Write-Host "ERROR: Could not find the rlnet network."
-    Write-Host "Run 'docker network ls' to check available networks."
-    exit 1
+function Get-Totals {
+    Invoke-InDashboard "print(*[httpx.get(f'http://node_{n}:8000/status').json()['global_total'] for n in 'abcd'])"
 }
 
-Write-Host "Detected containers: $nodeA, $nodeB"
-Write-Host "Detected network: $network"
-Write-Host ""
-
-Write-Host "Baseline — all nodes before partition:"
-@(8001, 8002, 8003, 8004) | ForEach-Object {
-    $s = Invoke-RestMethod "http://localhost:$_/status"
-    Write-Host "  node=$($s.node_id)  global_total=$($s.global_total)"
+function Send-ToNode([string]$Node, [int]$Count) {
+    Invoke-InDashboard "for _ in range($Count): httpx.post('http://${Node}:8000/request', json={'query': 'test'}, timeout=10).raise_for_status()"
 }
 
-Write-Host ""
-Write-Host "Partitioning node_a and node_b off from node_c and node_d..."
-docker network disconnect $network $nodeA
-docker network disconnect $network $nodeB
-Write-Host "Partition active. Gossip between {a,b} and {c,d} is now broken."
-Write-Host "Waiting 20 seconds — watch the dashboard diverge..."
-Start-Sleep -Seconds 20
+Invoke-ClusterTest {
+    # no generator: this test needs exact counts
+    Start-Cluster node_a, node_b, node_c, node_d, dashboard
+    $id = @{}
+    foreach ($svc in "node_a", "node_b", "dashboard") { $id[$svc] = docker compose ps -q $svc }
+    $network = docker network ls --filter "label=com.docker.compose.network=rlnet" `
+        --filter "name=$((docker compose config --format json | ConvertFrom-Json).name)" --format "{{.Name}}"
 
-Write-Host ""
-Write-Host "Node statuses during partition:"
-@(8001, 8002, 8003, 8004) | ForEach-Object {
-    try {
-        $s = Invoke-RestMethod "http://localhost:$_/status" -TimeoutSec 2
-        Write-Host "  node=$($s.node_id)  global_total=$($s.global_total)  counts=$($s.counts | ConvertTo-Json -Compress)"
-    } catch {
-        Write-Host "  port $_ did not respond"
+    $window = Wait-Window -NeedSeconds 35
+
+    Write-Host "Partitioning {node_a, node_b} from {node_c, node_d}..."
+    Invoke-Docker network create $side
+    # the dashboard joins both sides, so every node can still reach the stub API
+    foreach ($svc in "node_a", "node_b", "dashboard") { Invoke-Docker network connect --alias $svc $side $id[$svc] }
+    foreach ($svc in "node_a", "node_b") { Invoke-Docker network disconnect $network $id[$svc] }
+
+    Send-ToNode node_a 30
+    Send-ToNode node_c 20
+    Start-Sleep -Seconds 3
+    $totals = Get-Totals
+    Check "each side counts only its own requests" ($totals -eq "30 30 20 20") "totals=$totals"
+
+    Write-Host "Healing partition..."
+    foreach ($svc in "node_a", "node_b") {
+        # without --alias the other services can no longer resolve the node by name
+        Invoke-Docker network connect --alias $svc $network $id[$svc]
+        Invoke-Docker network disconnect $side $id[$svc]
+    }
+    $null = Wait-Until { (Get-Totals) -eq "50 50 50 50" }
+    $totals = Get-Totals
+    Check "all nodes converge after healing" ($totals -eq "50 50 50 50") "totals=$totals"
+    Check "stayed within one window" ((Get-Status 8001).window -eq $window)
+} -Cleanup {
+    if (docker network ls -q --filter "name=^$side$") {
+        foreach ($c in docker network inspect $side --format '{{range $k, $v := .Containers}}{{$k}} {{end}}' | ForEach-Object { $_.Trim() -split ' ' }) {
+            if ($c) { docker network disconnect -f $side $c }
+        }
+        docker network rm $side
     }
 }
-
-Write-Host ""
-Write-Host "Healing partition..."
-docker network connect $network $nodeA
-docker network connect $network $nodeB
-Write-Host "Partition healed. Waiting 3 seconds for gossip to re-converge..."
-Start-Sleep -Seconds 3
-
-Write-Host ""
-Write-Host "Node statuses after healing:"
-@(8001, 8002, 8003, 8004) | ForEach-Object {
-    $s = Invoke-RestMethod "http://localhost:$_/status"
-    Write-Host "  node=$($s.node_id)  global_total=$($s.global_total)  counts=$($s.counts | ConvertTo-Json -Compress)"
-}
-
-Write-Host ""
-Write-Host "All global_total values should now match."
-Write-Host "Tearing down..."
-docker compose down

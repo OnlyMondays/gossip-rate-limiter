@@ -6,7 +6,6 @@ def test_basic_increment():
     c.increment()
     c.increment()
     assert c.total() == 2, f"Expected 2, got {c.total()}"
-    print("✓ basic increment")
 
 
 def test_merge_two_nodes():
@@ -22,7 +21,6 @@ def test_merge_two_nodes():
 
     assert a.total() == 55, f"Expected 55, got {a.total()}"
     assert b.total() == 55, f"Expected 55, got {b.total()}"
-    print("✓ merge two nodes converges to correct total")
 
 
 def test_idempotent_merge():
@@ -39,7 +37,6 @@ def test_idempotent_merge():
     a.merge(snap)   # third merge — should be a no-op
 
     assert a.total() == 20
-    print("✓ merge is idempotent")
 
 
 def test_no_double_counting():
@@ -56,7 +53,6 @@ def test_no_double_counting():
     a.merge(b.snapshot())       # a merges back, should still be 5, not 10
 
     assert a.total() == 5, f"Expected 5, got {a.total()}"
-    print("✓ no double counting on round-trip merge")
 
 
 def test_reset():
@@ -65,7 +61,6 @@ def test_reset():
     assert a.total() == 50
     a.reset()
     assert a.total() == 0
-    print("✓ reset clears counts")
 
 
 def test_four_nodes():
@@ -85,14 +80,3 @@ def test_four_nodes():
 
     for node in nodes:
         assert node.total() == 100, f"{node.node_id}: expected 100, got {node.total()}"
-    print("✓ four-node full gossip converges correctly")
-
-
-if __name__ == "__main__":
-    test_basic_increment()
-    test_merge_two_nodes()
-    test_idempotent_merge()
-    test_no_double_counting()
-    test_reset()
-    test_four_nodes()
-    print("\nAll tests passed. G-Counter is correct.")

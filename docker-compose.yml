@@ -6,7 +6,7 @@ services:
       NODE_ID: node_a
       PEERS: "http://node_b:8000,http://node_c:8000,http://node_d:8000"
       RATE_LIMIT: "100"
-      TEST_API_URL: "https://httpbin.org"
+      TEST_API_URL: "http://dashboard:3000"
     ports:
       - "8001:8000"
     networks:
@@ -19,7 +19,7 @@ services:
       NODE_ID: node_b
       PEERS: "http://node_a:8000,http://node_c:8000,http://node_d:8000"
       RATE_LIMIT: "100"
-      TEST_API_URL: "https://httpbin.org"
+      TEST_API_URL: "http://dashboard:3000"
     ports:
       - "8002:8000"
     networks:
@@ -32,7 +32,7 @@ services:
       NODE_ID: node_c
       PEERS: "http://node_a:8000,http://node_b:8000,http://node_d:8000"
       RATE_LIMIT: "100"
-      TEST_API_URL: "https://httpbin.org"
+      TEST_API_URL: "http://dashboard:3000"
     ports:
       - "8003:8000"
     networks:
@@ -45,7 +45,7 @@ services:
       NODE_ID: node_d
       PEERS: "http://node_a:8000,http://node_b:8000,http://node_c:8000"
       RATE_LIMIT: "100"
-      TEST_API_URL: "https://httpbin.org"
+      TEST_API_URL: "http://dashboard:3000"
     ports:
       - "8004:8000"
     networks:
@@ -58,10 +58,8 @@ services:
       NODES: "http://node_a:8000,http://node_b:8000,http://node_c:8000,http://node_d:8000"
       REQUESTS_PER_MINUTE: "${REQUESTS_PER_MINUTE:-300}"
     depends_on:
-      - node_a
-      - node_b
-      - node_c
-      - node_d
+      dashboard: # starts after the nodes, and serves the stub API they need
+        condition: service_healthy
     networks:
       - rlnet
     restart: unless-stopped
@@ -72,6 +70,11 @@ services:
       NODES: "http://node_a:8000,http://node_b:8000,http://node_c:8000,http://node_d:8000"
     ports:
       - "3000:3000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3000/cards', timeout=2)"]
+      interval: 30s
+      start_period: 15s
+      start_interval: 1s
     depends_on:
       - node_a
       - node_b
