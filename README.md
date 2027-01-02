@@ -42,7 +42,7 @@ To send a request yourself (nodes are on ports 8001 to 8004):
 curl -X POST localhost:8001/request -H "Content-Type: application/json" -d '{"query": "dragon"}'
 ```
 
-Rejected requests return HTTP 200 with `"allowed": false`.
+Rejected requests return HTTP 429 with `"allowed": false` and a `Retry-After` header giving the seconds until the limit resets.
 
 ## Tests
 

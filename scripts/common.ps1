@@ -61,7 +61,9 @@ function Send-Requests([int[]]$To, [int]$Count) {
     for ($i = 0; $i -lt $Count; $i++) {
         $port = $To | Get-Random
         $resp = Invoke-RestMethod -Method Post -Uri "http://localhost:$port/request" `
-            -ContentType "application/json" -Body '{"query":"test"}' -TimeoutSec 10
+            -ContentType "application/json" -Body '{"query":"test"}' -TimeoutSec 10 `
+            -SkipHttpErrorCheck -StatusCodeVariable code
+        if ($code -notin 200, 429) { throw "node on port $port returned HTTP $code" }  # 429 = rate limited
         if ($resp.allowed) { $r.allowed++ } else { $r.denied++ }
         if ($resp.error) { $r.errors++ }
         Start-Sleep -Milliseconds 40

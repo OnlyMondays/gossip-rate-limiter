@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from gcounter import GCounter
 
@@ -104,12 +105,16 @@ async def handle_request(body: dict):
 
         if counter.total() >= RATE_LIMIT:
             stats["rejected"] += 1
-            return {
-                "allowed": False,
-                "reason": "rate_limit_exceeded",
-                "global_total": counter.total(),
-                "limit": RATE_LIMIT,
-            }
+            return JSONResponse(
+                status_code=429,
+                headers={"Retry-After": str(60 - int(time.time() % 60))},
+                content={
+                    "allowed": False,
+                    "reason": "rate_limit_exceeded",
+                    "global_total": counter.total(),
+                    "limit": RATE_LIMIT,
+                },
+            )
         
         counter.increment()
         stats["allowed"] += 1
