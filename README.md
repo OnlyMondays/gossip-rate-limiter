@@ -1,5 +1,7 @@
 # gossip-rate-limiter
 
+[![CI](https://github.com/OnlyMondays/gossip-rate-limiter/actions/workflows/ci.yml/badge.svg)](https://github.com/OnlyMondays/gossip-rate-limiter/actions/workflows/ci.yml)
+
 A decentralized API rate limiter. Four nodes enforce one shared limit (100 requests per minute by default) with no Redis, database or leader. Each node counts its own requests and shares its counts with the others by gossip.
 
 **[Live demo](https://dashboard-production-988f7c33.up.railway.app)**: press **Run demo** to send twice the allowed traffic for 1 to 2 minutes. It runs on Railway with a limit of 30 requests per minute and sleeps when idle, so the first load can be slow.
@@ -45,6 +47,8 @@ curl -X POST localhost:8001/request -H "Content-Type: application/json" -d '{"qu
 Rejected requests return HTTP 429 with `"allowed": false` and a `Retry-After` header giving the seconds until the limit resets.
 
 ## Tests
+
+GitHub Actions runs all of these on every push.
 
 The cluster tests need PowerShell 7 and Docker. Each one starts a fresh cluster, checks the results, tears the cluster down and exits non-zero on failure.
 
